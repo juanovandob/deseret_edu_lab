@@ -2,10 +2,13 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from .models import User
+from .forms import CustomUserCreationForm
 
 # Register your models here.
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
+    #Add custom user creation form for roles from db
+    add_form = CustomUserCreationForm
     # User Admin Page -> Add User Form - Override default fields
     add_fieldsets = (
         (None,
@@ -16,6 +19,8 @@ class CustomUserAdmin(UserAdmin):
                 'first_name',
                 'last_name',
                 'email',
+                #'usable_password', 
+                'role',
                 'password1',
                 'password2',)
         }),
@@ -69,3 +74,16 @@ class CustomUserAdmin(UserAdmin):
             )
         for title, options in fieldsets
         )
+    # Add custom user creation form for roles from db
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+
+        if not change:
+            role = form.cleaned_data["role"]
+            form.instance.groups.set([role])
+    # set user roles to none superuser on creation and disable staff
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.is_superuser = False
+            obj.is_staff = False
+        super().save_model(request, obj, form, change)
