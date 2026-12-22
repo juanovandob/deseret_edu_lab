@@ -51,6 +51,17 @@ class CustomUserAdmin(UserAdmin):
         fieldsets = super().get_fieldsets(request, obj)
 
         if request.user.is_superuser:
+            if obj is not None and not obj.is_superuser:
+                return (
+                    *fieldsets,
+                    (
+                        "Rol institucional",
+                        {
+                            "fields": ("role",),
+                        },
+                    ),
+                )
+
             return fieldsets
 
         restricted_fields = {
