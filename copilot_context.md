@@ -2,11 +2,11 @@
 # Deseret Edu Lab — Contexto del proyecto
 
 **Estado:** En desarrollo  
-**Framework:** Django 5.2.x  
-**Base de datos:** PostgreSQL  
+**Framework:** Django 5.2.20  
+**Base de datos:** PostgreSQL 17 (Docker)  
 **Entorno:** Windows 11 + WSL2 Ubuntu + VS Code  
 **Aplicación actual:** accounts  
-**Fase actual:** Autenticación, autorización y seguridad de Django Admin.
+**Fase actual:** Autenticación, autorización, formularios de usuario y seguridad de Django Admin.
 
 ---
 
@@ -109,31 +109,34 @@ El laboratorio utiliza:
 - Windows 11.
 - WSL2 con Ubuntu.
 - VS Code conectado a WSL.
-- Python.
+- Python (desarrollado con Python 3.14.4; requisito 3.12+).
 - Entorno virtual `.venv`.
-- Django 5.2.x.
-- PostgreSQL.
-- Docker.
+- Django 5.2.20.
+- PostgreSQL 17.
+- Docker y Docker Compose (`postgres-django-LAB/docker-compose.yml`).
 - Git.
 
 ### Directorio
 
-/home/juanca/deseret-edu-lab
+/home/juanca/deseret_edu_lab
 
-### Dependencias instaladas
+### Dependencias instaladas (`requirements.txt`)
 
-- Django 5.2.x
-- psycopg[binary]
-- python-dotenv
-- dj-database-url
+- Django==5.2.20
+- psycopg==3.3.10
+- psycopg-binary==3.3.10
+- python-dotenv==1.2.4
+- dj-database-url==3.1.2
+- asgiref==3.13.0
+- sqlparse==0.6.1
 
 No asumir que otras dependencias están instaladas.
 
 ### PostgreSQL
 
-La base de datos funciona dentro de un contenedor Docker.
+La base de datos funciona dentro de un contenedor Docker definido en `postgres-django-LAB/docker-compose.yml` con su propio archivo `postgres-django-LAB/.env` (a partir de `postgres-django-LAB/.env.example`).
 
-Puerto publicado:
+Puerto publicado por defecto:
 
 5432
 
@@ -141,9 +144,9 @@ La conexión desde Django está comprobada y funciona correctamente.
 
 ### Variables de entorno
 
-Existe un archivo `.env` en la raíz.
+Existe un archivo `.env` en la raíz (a partir de `.env.example`) y otro en `postgres-django-LAB/.env`.
 
-Variables configuradas:
+Variables configuradas en la raíz:
 
 - SECRET_KEY
 - DEBUG
@@ -180,11 +183,19 @@ Las migraciones deben versionarse.
 
 ## 4. Estructura actual
 
-deseret-edu-lab/
+deseret_edu_lab/
 ├── .venv/
 ├── .env
+├── .env.example
 ├── .gitignore
+├── README.md
+├── copilot_context.md
 ├── manage.py
+├── requirements.txt
+├── postgres-django-LAB/
+│   ├── .env
+│   ├── .env.example
+│   └── docker-compose.yml
 ├── config/
 │   ├── __init__.py
 │   ├── settings.py
@@ -195,13 +206,15 @@ deseret-edu-lab/
     ├── __init__.py
     ├── admin.py
     ├── apps.py
+    ├── forms.py
     ├── models.py
     ├── tests.py
     ├── views.py
     └── migrations/
         ├── __init__.py
         ├── 0001_initial.py
-        └── ...
+        ├── 0002_alter_user_first_name_alter_user_last_name.py
+        └── 0003_alter_user_first_name_alter_user_last_name.py
 
 La estructura representa los componentes creados durante el laboratorio.
 
@@ -219,15 +232,19 @@ accounts/models.py
 
 Implementación acordada:
 
-    from django.contrib.auth.models import AbstractUser
     from django.db import models
+    from django.contrib.auth.models import AbstractUser
 
 
     class User(AbstractUser):
-        """Custom user model for Deseret Edu Lab."""
-
-        first_name = models.CharField(max_length=150)
-        last_name = models.CharField(max_length=150)
+        first_name = models.CharField(
+            verbose_name='Nombres',
+            max_length=150,
+        )
+        last_name = models.CharField(
+            verbose_name='Apellidos',
+            max_length=150,
+        )
 
         REQUIRED_FIELDS = ["first_name", "last_name"]
 
@@ -266,9 +283,9 @@ Se crearon cuatro grupos desde Django Admin:
 1. Dirección
 2. Administración
 3. Docente
-4. Administrador del sistema
+4. Administrador del Sistema
 
-Los nombres deben conservar las tildes.
+Los nombres deben conservar las tildes y mayúsculas exactas (`CustomUserAdmin.save_model` compara exactamente contra `"Administrador del Sistema"` para otorgar `is_staff=True`).
 
 Se utiliza:
 
@@ -287,11 +304,9 @@ Cada cuenta debe tener exactamente un rol institucional.
 
 ### Diferencia del laboratorio
 
-Django permite múltiples grupos por usuario.
+Django permite múltiples grupos por usuario a nivel de modelo (`ManyToManyField`).
 
-Durante el aprendizaje se puede experimentar con esta capacidad para comprender la acumulación de permisos.
-
-Posteriormente debe implementarse la restricción institucional de un solo grupo por cuenta.
+En `CustomUserAdmin` (`accounts/admin.py`) y `accounts/forms.py` ya se implementó la restricción de un único rol institucional por usuario al crear y editar cuentas no superusuario (`form.instance.groups.set([role])`).
 
 No es obligatorio utilizar setup_roles en el laboratorio.
 
@@ -317,7 +332,7 @@ Para accounts.User:
 
 Se comprobó que Django permite asignar permisos a grupos y que los usuarios los heredan.
 
-### Grupo Administrador del sistema
+### Grupo Administrador del Sistema
 
 Permisos asignados:
 
@@ -339,7 +354,7 @@ IMPORTANTE: No utilizar test_admin en ejemplos posteriores.
 
 Configuración:
 
-- Grupo: Administrador del sistema.
+- Grupo: Administrador del Sistema.
 - is_staff = True.
 - is_superuser = False.
 
@@ -380,120 +395,45 @@ El objetivo es aprovechar las funcionalidades nativas y personalizar únicamente
 
 ---
 
-## 9. CustomUserAdmin actual
+## 9. Formularios y CustomUserAdmin actual
 
-Archivo:
+### Formularios (`accounts/forms.py`)
 
-accounts/admin.py
+Se implementaron dos formularios para gestionar un único rol institucional (`Group`) obligatorio:
 
-Código implementado:
+- `CustomUserCreationForm(AdminUserCreationForm)`: añade el campo `role` (`ModelChoiceField` sobre `Group.objects.all().order_by("name")`) junto a `username`, `first_name`, `last_name` y `email`.
+- `CustomUserChangeForm(UserChangeForm)`: añade el campo `role`; en `__init__`, si `self.instance.is_superuser` elimina el campo `role`, y para el resto lo inicializa con `self.instance.groups.first()`.
 
-    from django.contrib import admin
-    from django.contrib.auth.admin import UserAdmin
+### Admin (`accounts/admin.py`)
 
-    from .models import User
+`CustomUserAdmin(UserAdmin)` registrado para `User` incluye:
 
-
-    @admin.register(User)
-    class CustomUserAdmin(UserAdmin):
-
-        def get_queryset(self, request):
-            queryset = super().get_queryset(request)
-
-            if request.user.is_superuser:
-                return queryset
-
-            return queryset.filter(is_superuser=False)
-
-        def has_view_permission(self, request, obj=None):
-            if obj is not None and obj.is_superuser:
-                return request.user.is_superuser
-
-            return super().has_view_permission(request, obj)
-
-        def has_change_permission(self, request, obj=None):
-            if obj is not None and obj.is_superuser:
-                return request.user.is_superuser
-
-            return super().has_change_permission(request, obj)
-
-        def get_fieldsets(self, request, obj=None):
-            fieldsets = super().get_fieldsets(request, obj)
-
-            if request.user.is_superuser:
-                return fieldsets
-
-            restricted_fields = {
-                "is_superuser",
-                "is_staff",
-                "user_permissions",
-                "groups",
-            }
-
-            return tuple(
-                (
-                    title,
-                    {
-                        **options,
-                        "fields": tuple(
-                            field
-                            for field in options["fields"]
-                            if field not in restricted_fields
-                        ),
-                    },
-                )
-                for title, options in fieldsets
-            )
-
-### Función de los métodos
-
-#### get_queryset()
-
-Excluye las cuentas de superusuario del listado para usuarios no superusuarios.
-
-#### has_view_permission()
-
-Impide consultar directamente cuentas de superusuario cuando el usuario autenticado no es superusuario.
-
-#### has_change_permission()
-
-Impide modificar directamente cuentas de superusuario cuando el usuario autenticado no es superusuario.
-
-#### get_fieldsets()
-
-Elimina campos sensibles del formulario de edición.
-
-Campos restringidos:
-
-- is_superuser
-- is_staff
-- user_permissions
-- groups
+- `add_form = CustomUserCreationForm`, `form = CustomUserChangeForm` y `add_fieldsets` personalizado con `role`.
+- `get_queryset()`: excluye cuentas `is_superuser=True` para usuarios no superusuarios.
+- `has_view_permission()` y `has_change_permission()`: impiden ver o editar cuentas de superusuario cuando `request.user` no es superusuario.
+- `get_fieldsets()`:
+  - Para superusuarios editando a un no superusuario (`obj is not None and not obj.is_superuser`), agrega el fieldset `"Rol institucional"` con `role`.
+  - Para no superusuarios, oculta `is_superuser`, `is_staff`, `user_permissions` y `groups`, y agrega `"Rol institucional"` cuando `obj is not None`.
+- `get_readonly_fields()`: marca `is_active` como solo lectura cuando un usuario no superusuario se edita a sí mismo (`obj.pk == request.user.pk`).
+- `get_form()`: cuando un no superusuario se edita a sí mismo, subclasea el formulario (`SelfEditForm`) y deshabilita `role` (`disabled = True`) para impedir que cambie su propio rol.
+- `save_model()`: para cuentas no superusuario, fuerza `obj.is_superuser = False` y asigna `obj.is_staff = role.name == "Administrador del Sistema"`.
+- `save_related()`: para cuentas no superusuario, sincroniza el grupo único con `form.instance.groups.set([role])`.
 
 ### Resultado confirmado
 
-El usuario comprobó que:
-
-- Las cuentas de superusuario desaparecieron del listado.
-- Ya no aparece la opción de asignar is_superuser.
-- Ya no aparece la asignación de permisos individuales.
-- Django Admin continúa funcionando.
+- Las cuentas de superusuario no aparecen ni son accesibles para usuarios no superusuarios.
+- En creación y edición se asigna un único rol institucional mediante `role`.
+- El `Administrador del Sistema` obtiene `is_staff=True` automáticamente al guardar, sin poder escalar privilegios ni alterar su propio `role` o `is_active`.
+- Los superusuarios también pueden ver y asignar el fieldset `Rol institucional` al editar cuentas no superusuario.
 
 ### Advertencia
 
-Esta implementación todavía no está preparada para producción.
+Esta implementación todavía requiere completar controles antes de producción:
 
-Se deben revisar:
-
-- Creación de usuarios.
-- Escalada de privilegios.
-- Formularios de contraseñas.
-- Asignación de grupos.
-- Validaciones del servidor.
-- Accesos directos.
-- Eliminación de cuentas.
-- Administración de grupos.
-- Pruebas de seguridad.
+- Revisar `has_delete_permission()` (impedir eliminación de cuentas / superusuarios).
+- Proteger la administración de grupos (`GroupAdmin`).
+- Revisar restablecimiento/cambio de contraseñas y accesos directos.
+- Implementar pruebas automatizadas en `accounts/tests.py`.
 
 Ocultar controles no equivale a garantizar una autorización completa.
 
@@ -532,70 +472,58 @@ Priorizar claridad y mantenibilidad.
 
 ### Completado
 
-- Proyecto Django creado.
-- Entorno virtual configurado.
-- PostgreSQL conectado.
+- Proyecto Django creado y documentado (`README.md`, `requirements.txt`, `.env.example`).
+- Entorno virtual y Docker Compose para PostgreSQL 17 configurados (`postgres-django-LAB/`).
 - Variables de entorno configuradas.
 - .gitignore preparado.
-- Aplicación accounts creada.
-- Modelo User personalizado.
-- Migraciones iniciales aplicadas.
+- Aplicación `accounts` creada.
+- Modelo `User` personalizado con `verbose_name` en español (`Nombres`, `Apellidos`) y 3 migraciones aplicadas.
 - Superusuario técnico creado.
 - Django Admin funcionando.
-- Cuatro grupos institucionales creados.
-- Permisos básicos asignados.
-- Usuario admin_sistema creado.
-- Herencia de permisos comprobada.
-- CustomUserAdmin implementado.
-- Restricciones iniciales comprobadas.
+- Cuatro grupos institucionales definidos.
+- `CustomUserCreationForm` y `CustomUserChangeForm` implementados en `accounts/forms.py`.
+- `CustomUserAdmin` implementado con `add_fieldsets`, restricción de superusuarios, asignación/cambio de rol único (`groups.set([role])`), asignación automática de `is_staff` para `Administrador del Sistema`, protección de auto-edición (`is_active` readonly y `role` disabled) y visibilidad de `Rol institucional` para superusuarios.
 
 ### Pendiente
 
-- Completar seguridad de CustomUserAdmin.
-- Personalizar creación de usuarios.
-- Permitir asignar un único rol.
-- Controlar cambios de roles.
-- Revisar restablecimiento de contraseñas.
-- Impedir eliminación de usuarios.
-- Proteger administración de grupos.
-- Implementar pruebas automatizadas.
+- Revisar `has_delete_permission` / impedir eliminación de usuarios.
+- Proteger administración de grupos (`GroupAdmin`).
+- Revisar restablecimiento de contraseñas y validaciones adicionales del servidor.
+- Implementar pruebas automatizadas (`accounts/tests.py`).
 - Evaluar automatización de permisos.
 
 ---
 
 ## 12. Próximo paso inmediato
 
-### Estudiar el formulario de creación de usuarios
+### Cerrar seguridad de cuentas y añadir pruebas automatizadas
 
 Tema:
 
-UserAdmin.add_fieldsets
+Cierre de seguridad en `CustomUserAdmin`, protección de `GroupAdmin` y pruebas en `accounts/tests.py`.
 
 Objetivo:
 
-Comprender cómo Django construye el formulario de creación y cómo personalizarlo sin reemplazar las funcionalidades nativas.
+Verificar que las reglas implementadas en `CustomUserAdmin` y los formularios no puedan evadirse y respaldarlas con pruebas automatizadas.
 
 ### Actividades
 
-1. Examinar el formulario de creación de UserAdmin.
-2. Comprender la diferencia entre fieldsets y add_fieldsets.
-3. Identificar los campos disponibles para admin_sistema.
-4. Estudiar los formularios utilizados por Django.
-5. Analizar las validaciones existentes.
-6. Determinar las restricciones necesarias.
-7. Implementar una personalización mínima.
-8. Comprobar el resultado.
+1. Revisar `has_delete_permission()` en `CustomUserAdmin` (evitar borrado de cuentas/superusuarios).
+2. Analizar cómo proteger `GroupAdmin` para que no se puedan alterar roles o permisos desde Admin sin autorización.
+3. Revisar flujos de restablecimiento/cambio de contraseña en Admin.
+4. Escribir pruebas unitarias y de integración en `accounts/tests.py` (creación, edición, auto-edición, aislamiento de superusuarios, asignación de `is_staff`).
+5. Comprobar todas las pruebas ejecutando `python manage.py test`.
 
 ### Comportamiento esperado
 
-El Administrador del sistema debe poder:
+El Administrador del Sistema debe poder:
 
 - Crear cuentas ordinarias.
 - Modificar sus datos.
-- Activar y desactivar usuarios.
+- Activar y desactivar usuarios (excepto su propia cuenta).
 - Restablecer contraseñas.
 - Asignar roles institucionales.
-- Cambiar roles institucionales.
+- Cambiar roles institucionales (excepto el suyo).
 
 No debe poder:
 
@@ -652,24 +580,17 @@ Estado: En desarrollo.
 
 ### Etapa 5. Relaciones entre grupos
 
-Estado: Pendiente.
+Estado: Completada inicialmente.
 
-- Múltiples grupos como experimento.
-- Acumulación de permisos.
-- Restricción de un grupo por cuenta.
+- Restricción de un grupo por cuenta implementada en `CustomUserCreationForm`, `CustomUserChangeForm` y `CustomUserAdmin.save_related()`.
 
 ### Etapa 6. Personalización de Django Admin
 
-Estado: En desarrollo.
+Estado: En desarrollo (avanzada).
 
-- CustomUserAdmin.
-- get_queryset().
-- has_view_permission().
-- has_change_permission().
-- get_fieldsets().
-- add_fieldsets.
-- Formularios.
-- Validaciones.
+- CustomUserAdmin (`get_queryset`, `has_view_permission`, `has_change_permission`, `get_fieldsets`, `add_fieldsets`, `get_readonly_fields`, `get_form`, `save_model`, `save_related`).
+- Formularios (`CustomUserCreationForm`, `CustomUserChangeForm`).
+- Pendiente: `has_delete_permission`, protección de `GroupAdmin` y revisión de contraseñas.
 
 ### Etapa 7. Permisos institucionales
 
@@ -808,18 +729,13 @@ El objetivo es que el desarrollador comprenda Django, domine sus herramientas y 
 
 ## 17. Punto exacto de continuación
 
-La última modificación fue CustomUserAdmin en accounts/admin.py.
-
-El usuario confirmó que las restricciones iniciales funcionan.
+La última modificación fue el commit `bd7b2ac` en `accounts/admin.py` (incluir el fieldset `Rol institucional` cuando un superusuario edita a un usuario no superusuario).
 
 El siguiente ejercicio debe centrarse en:
 
-- UserAdmin.add_fieldsets.
-- Formulario de creación de usuarios.
-- Diferencias entre creación y edición.
-- Validaciones.
-- Prevención de escalada de privilegios.
+- Completar la seguridad restante en `CustomUserAdmin` (`has_delete_permission`, contraseñas) y proteger `GroupAdmin`.
+- Implementar pruebas automatizadas en `accounts/tests.py`.
 
 No avanzar todavía hacia nuevos módulos.
 
-Primero completar el aprendizaje y la seguridad del sistema de cuentas.
+Primero completar la seguridad y las pruebas del sistema de cuentas.
