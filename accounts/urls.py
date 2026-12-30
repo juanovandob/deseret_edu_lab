@@ -1,5 +1,5 @@
 from django.contrib.auth import views as auth_views
-from django.urls import path
+from django.urls import path, reverse_lazy
 from .views import home
 
 urlpatterns = [
@@ -7,9 +7,11 @@ urlpatterns = [
     path("home/", home, name="home"),
     path("logout/", auth_views.LogoutView.as_view(next_page="login"),name="logout",),
     path(
-    "password/change/",
-    auth_views.PasswordChangeView.as_view(
-        template_name="accounts/password_change.html",success_url="done/"),
+        "password/change/",
+        auth_views.PasswordChangeView.as_view(
+            template_name="accounts/password_change.html",
+            success_url=reverse_lazy("password_change_done"),
+        ),
         name="password_change",
     ),
     path(

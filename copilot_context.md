@@ -208,8 +208,17 @@ deseret_edu_lab/
     ├── apps.py
     ├── forms.py
     ├── models.py
-    ├── tests.py
+    ├── urls.py
     ├── views.py
+    ├── templates/
+    │   └── accounts/
+    │       ├── home.html
+    │       ├── login.html
+    │       ├── password_change.html
+    │       └── password_change_done.html
+    ├── tests/
+    │   ├── __init__.py
+    │   └── test_admin.py
     └── migrations/
         ├── __init__.py
         ├── 0001_initial.py
@@ -483,36 +492,36 @@ Priorizar claridad y mantenibilidad.
 - Cuatro grupos institucionales definidos.
 - `CustomUserCreationForm` y `CustomUserChangeForm` implementados en `accounts/forms.py`.
 - `CustomUserAdmin` implementado con `add_fieldsets`, restricción de superusuarios, asignación/cambio de rol único (`groups.set([role])`), asignación automática de `is_staff` para `Administrador del Sistema`, protección de auto-edición (`is_active` readonly y `role` disabled) y visibilidad de `Rol institucional` para superusuarios.
+- Suite de pruebas de seguridad en `accounts/tests/test_admin.py` (40 pruebas: aislamiento de superusuarios, creación/edición `POST`, auto-edición, restricción de eliminación, formularios inválidos y cambio de contraseñas en Django Admin).
+- Vistas y templates básicos de autenticación en `accounts/urls.py`, `accounts/views.py` y `accounts/templates/accounts/` (`login`, `home` con `@login_required`, `logout` por POST, `password_change` con `reverse_lazy("password_change_done")` y `password_change_done`), junto con `LOGIN_URL` y `LOGIN_REDIRECT_URL` en `config/settings.py`.
 
 ### Pendiente
 
-- Revisar `has_delete_permission` / impedir eliminación de usuarios.
+- Definir `LOGIN_REDIRECT_URL` definitivo (`home` en lugar de `/admin/` cuando corresponda).
 - Proteger administración de grupos (`GroupAdmin`).
-- Revisar restablecimiento de contraseñas y validaciones adicionales del servidor.
-- Implementar pruebas automatizadas (`accounts/tests.py`).
+- Añadir pruebas automatizadas para las vistas de autenticación en `accounts/urls.py`.
 - Evaluar automatización de permisos.
 
 ---
 
 ## 12. Próximo paso inmediato
 
-### Cerrar seguridad de cuentas y añadir pruebas automatizadas
+### Pruebas de vistas de autenticación y protección de `GroupAdmin`
 
 Tema:
 
-Cierre de seguridad en `CustomUserAdmin`, protección de `GroupAdmin` y pruebas en `accounts/tests.py`.
+Pruebas para las vistas de `accounts/urls.py` (`login`, `home`, `logout`, `password_change`) y cierre de `GroupAdmin`.
 
 Objetivo:
 
-Verificar que las reglas implementadas en `CustomUserAdmin` y los formularios no puedan evadirse y respaldarlas con pruebas automatizadas.
+Verificar el flujo de autenticación fuera de Django Admin y proteger la administración de grupos.
 
 ### Actividades
 
-1. Revisar `has_delete_permission()` en `CustomUserAdmin` (evitar borrado de cuentas/superusuarios).
-2. Analizar cómo proteger `GroupAdmin` para que no se puedan alterar roles o permisos desde Admin sin autorización.
-3. Revisar flujos de restablecimiento/cambio de contraseña en Admin.
-4. Escribir pruebas unitarias y de integración en `accounts/tests.py` (creación, edición, auto-edición, aislamiento de superusuarios, asignación de `is_staff`).
-5. Comprobar todas las pruebas ejecutando `python manage.py test`.
+1. Ajustar `LOGIN_REDIRECT_URL` cuando se pruebe el flujo completo para usuarios no `is_staff`.
+2. Añadir pruebas para `login`, `home`, `logout` y `password_change` en `accounts/tests/`.
+3. Analizar cómo proteger `GroupAdmin` para que no se puedan alterar roles o permisos desde Admin sin autorización.
+4. Comprobar todas las pruebas ejecutando `python manage.py test`.
 
 ### Comportamiento esperado
 
@@ -729,12 +738,12 @@ El objetivo es que el desarrollador comprenda Django, domine sus herramientas y 
 
 ## 17. Punto exacto de continuación
 
-La última modificación fue el commit `bd7b2ac` en `accounts/admin.py` (incluir el fieldset `Rol institucional` cuando un superusuario edita a un usuario no superusuario).
+Se completaron las 40 pruebas de `CustomUserAdmin` en `accounts/tests/test_admin.py` (incluyendo eliminación y cambio de contraseñas) y se añadieron las vistas básicas de autenticación (`login`, `home`, `logout`, `password_change` con `reverse_lazy`) en `accounts/urls.py`.
 
 El siguiente ejercicio debe centrarse en:
 
-- Completar la seguridad restante en `CustomUserAdmin` (`has_delete_permission`, contraseñas) y proteger `GroupAdmin`.
-- Implementar pruebas automatizadas en `accounts/tests.py`.
+- Probar el flujo de `login` → `home` → `password_change` (ajustando `LOGIN_REDIRECT_URL` cuando corresponda) y cubrirlo con pruebas automatizadas.
+- Proteger `GroupAdmin` en `accounts/admin.py`.
 
 No avanzar todavía hacia nuevos módulos.
 
