@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.hashers import identify_hasher
 from django.contrib.auth.models import Group, Permission
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
@@ -19,6 +20,9 @@ class UserAdminSecurityTests(TestCase):
         )
         cls.direction_group = Group.objects.create(
             name="Dirección"
+        )
+        cls.administration_group = Group.objects.create(
+            name="Administración"
         )
 
         cls.superuser = User.objects.create_superuser(
@@ -52,6 +56,14 @@ class UserAdminSecurityTests(TestCase):
             last_name="Dirección",
         )
         cls.direction_user.groups.add(cls.direction_group)
+
+        cls.administration_user = User.objects.create_user(
+            username="administracion_test",
+            password="TestPassword123!",
+            first_name="Luis",
+            last_name="Administración",
+        )
+        cls.administration_user.groups.add(cls.administration_group)
 
         for codename in (
             "add_user",
@@ -89,6 +101,12 @@ class UserAdminSecurityTests(TestCase):
     def delete_url(self, user):
         return reverse(
             "admin:accounts_user_delete",
+            args=[user.pk],
+        )
+
+    def password_change_url(self, user):
+        return reverse(
+            "admin:auth_user_password_change",
             args=[user.pk],
         )
 
@@ -588,3 +606,166 @@ class UserAdminSecurityTests(TestCase):
         self.teacher.refresh_from_db()
         self.assertEqual(self.teacher.first_name, "Juan")
         self.assertEqual(list(self.teacher.groups.all()), [self.teacher_group])
+
+    # --------------------------------------------------
+    # Password changes via Django Admin
+    # --------------------------------------------------
+
+    def test_admin_can_access_ordinary_user_password_change_form(self):
+        response = self.client.get(
+            self.password_change_url(self.teacher)
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_change_ordinary_user_password(self):
+        new_password = "NewSecurePassword456!"
+        original_groups = list(self.teacher.groups.all())
+        original_permissions = list(self.teacher.user_permissions.all())
+
+        response = self.client.post(
+            self.password_change_url(self.teacher),
+            {
+                "password1": new_password,
+                "password2": new_password,
+            },
+        )
+
+        self.assertRedirects(response, self.change_url(self.teacher))
+
+        self.teacher.refresh_from_db()
+        self.assertTrue(self.teacher.check_password(new_password))
+        self.assertFalse(self.teacher.check_password("TestPassword123!"))
+        self.assertNotEqual(self.teacher.password, new_password)
+        self.assertIsNotNone(identify_hasher(self.teacher.password))
+        self.assertEqual(list(self.teacher.groups.all()), original_groups)
+        self.assertEqual(
+            list(self.teacher.user_permissions.all()),
+            original_permissions,
+        )
+        self.assertFalse(self.teacher.is_staff)
+        self.assertFalse(self.teacher.is_superuser)
+
+    def test_admin_cannot_access_superuser_password_change_form(self):
+        response = self.client.get(
+            self.password_change_url(self.superuser)
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_admin_cannot_post_superuser_password_change(self):
+        response = self.client.post(
+            self.password_change_url(self.superuser),
+            {
+                "password1": "HackedPassword999!",
+                "password2": "HackedPassword999!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.superuser.refresh_from_db()
+        self.assertTrue(self.superuser.check_password("TestPassword123!"))
+        self.assertFalse(self.superuser.check_password("HackedPassword999!"))
+
+    def test_superuser_can_change_ordinary_user_password(self):
+        self.client.force_login(self.superuser)
+        new_password = "SuperChangedPass789!"
+
+        get_response = self.client.get(
+            self.password_change_url(self.teacher)
+        )
+        self.assertEqual(get_response.status_code, 200)
+
+        post_response = self.client.post(
+            self.password_change_url(self.teacher),
+            {
+                "password1": new_password,
+                "password2": new_password,
+            },
+        )
+
+        self.assertRedirects(post_response, self.change_url(self.teacher))
+
+        self.teacher.refresh_from_db()
+        self.assertTrue(self.teacher.check_password(new_password))
+        self.assertIsNotNone(identify_hasher(self.teacher.password))
+
+    def test_non_staff_roles_cannot_access_or_post_password_change(self):
+        for regular_user in (
+            self.teacher,
+            self.direction_user,
+            self.administration_user,
+        ):
+            with self.subTest(user=regular_user.username):
+                self.client.force_login(regular_user)
+                url = self.password_change_url(self.admin_user)
+                login_redirect = f"{reverse('admin:login')}?next={url}"
+
+                get_response = self.client.get(url)
+                self.assertRedirects(get_response, login_redirect)
+
+                post_response = self.client.post(
+                    url,
+                    {
+                        "password1": "UnauthorizedPass123!",
+                        "password2": "UnauthorizedPass123!",
+                    },
+                )
+                self.assertRedirects(post_response, login_redirect)
+
+        self.admin_user.refresh_from_db()
+        self.assertTrue(self.admin_user.check_password("TestPassword123!"))
+
+    def test_unauthenticated_user_cannot_change_password(self):
+        self.client.logout()
+        url = self.password_change_url(self.teacher)
+        login_redirect = f"{reverse('admin:login')}?next={url}"
+
+        get_response = self.client.get(url)
+        self.assertRedirects(get_response, login_redirect)
+
+        post_response = self.client.post(
+            url,
+            {
+                "password1": "AnonymousPass123!",
+                "password2": "AnonymousPass123!",
+            },
+        )
+        self.assertRedirects(post_response, login_redirect)
+
+        self.teacher.refresh_from_db()
+        self.assertTrue(self.teacher.check_password("TestPassword123!"))
+
+    def test_mismatched_password_change_is_rejected(self):
+        response = self.client.post(
+            self.password_change_url(self.teacher),
+            {
+                "password1": "ValidPassword123!",
+                "password2": "DifferentPassword456!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors)
+
+        self.teacher.refresh_from_db()
+        self.assertTrue(self.teacher.check_password("TestPassword123!"))
+        self.assertFalse(self.teacher.check_password("ValidPassword123!"))
+
+    def test_weak_password_change_is_rejected_by_validators(self):
+        for weak_password in ("short", "12345678", "password123"):
+            with self.subTest(password=weak_password):
+                response = self.client.post(
+                    self.password_change_url(self.teacher),
+                    {
+                        "password1": weak_password,
+                        "password2": weak_password,
+                    },
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.context["form"].errors)
+
+        self.teacher.refresh_from_db()
+        self.assertTrue(self.teacher.check_password("TestPassword123!"))
