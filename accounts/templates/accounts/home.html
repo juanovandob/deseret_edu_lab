@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inicio | Deseret Edu</title>
+</head>
+
+<body>
+
+    <h1>Bienvenido a Deseret Edu</h1>
+
+    <p>
+        Usuario: {{ request.user.username }}
+    </p>
+
+    <p>
+        Nombre: {{ request.user.get_full_name }}
+    </p>
+
+    <p>
+        Has iniciado sesión correctamente.
+    </p>
+
+    <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+
+        <button type="submit">
+            Cerrar sesión
+        </button>
+    </form>
+
+    <p>
+        <a href="{% url 'password_change' %}">
+            Cambiar mi contraseña
+        </a>
+    </p>
+
+</body>
+
+</html>
